@@ -1,0 +1,249 @@
+#include <stddef.h>
+#include <stdint.h>
+
+#include "privilege.h"
+#include "terminal.h"
+
+#define PAGE_SIZE 4096u
+#define PAGE_PRESENT 0x001u
+#define PAGE_WRITABLE 0x002u
+#define PAGE_USER 0x004u
+
+#define KERNEL_CODE_SELECTOR 0x08u
+#define KERNEL_DATA_SELECTOR 0x10u
+#define TSS_SELECTOR 0x28u
+
+typedef struct __attribute__((packed)) {
+	uint16_t limit_low;
+	uint16_t base_low;
+	uint8_t base_middle;
+	uint8_t access;
+	uint8_t granularity;
+	uint8_t base_high;
+} gdt_entry_t;
+
+typedef struct __attribute__((packed)) {
+	uint16_t limit;
+	uint32_t base;
+} table_pointer_t;
+
+typedef struct __attribute__((packed)) {
+	uint16_t previous_task;
+	uint16_t padding_start;
+	uint32_t esp0;
+	uint16_t ss0;
+	uint16_t padding0;
+	uint32_t esp1;
+	uint16_t ss1;
+	uint16_t padding1;
+	uint32_t esp2;
+	uint16_t ss2;
+	uint16_t padding2;
+	uint32_t cr3;
+	uint32_t eip;
+	uint32_t eflags;
+	uint32_t eax;
+	uint32_t ecx;
+	uint32_t edx;
+	uint32_t ebx;
+	uint32_t esp;
+	uint32_t ebp;
+	uint32_t esi;
+	uint32_t edi;
+	uint16_t es;
+	uint16_t padding3;
+	uint16_t cs;
+	uint16_t padding4;
+	uint16_t ss;
+	uint16_t padding5;
+	uint16_t ds;
+	uint16_t padding6;
+	uint16_t fs;
+	uint16_t padding7;
+	uint16_t gs;
+	uint16_t padding8;
+	uint16_t ldt;
+	uint16_t padding9;
+	uint16_t trap;
+	uint16_t iomap_base;
+} tss_entry_t;
+
+typedef struct __attribute__((packed)) {
+	uint16_t offset_low;
+	uint16_t selector;
+	uint8_t zero;
+	uint8_t flags;
+	uint16_t offset_high;
+} idt_entry_t;
+
+static gdt_entry_t gdt[6];
+static table_pointer_t gdt_pointer;
+static tss_entry_t tss;
+static idt_entry_t idt[256];
+static table_pointer_t idt_pointer;
+
+static uint32_t page_directory[1024] __attribute__((aligned(PAGE_SIZE)));
+static uint32_t page_tables[4][1024] __attribute__((aligned(PAGE_SIZE)));
+static uint8_t kernel_interrupt_stack[PAGE_SIZE] __attribute__((aligned(PAGE_SIZE)));
+static uint8_t user_stack[PAGE_SIZE]
+	__attribute__((section(".userstack"), aligned(PAGE_SIZE), used));
+
+volatile uint32_t privilege_resume_esp;
+
+extern void load_gdt(const table_pointer_t* pointer);
+extern void load_idt(const table_pointer_t* pointer);
+extern void load_task_register(uint16_t selector);
+extern void syscall_interrupt(void);
+extern int enter_user_mode(uint32_t entry, uint32_t stack);
+extern void user_mode_return(void);
+
+extern uint8_t __user_text_start[];
+extern uint8_t __user_text_end[];
+extern uint8_t __user_rodata_start[];
+extern uint8_t __user_rodata_end[];
+extern uint8_t __user_stack_start[];
+extern uint8_t __user_stack_end[];
+extern uint8_t __kernel_end[];
+
+static void gdt_set_gate(unsigned int index, uint32_t base, uint32_t limit,
+	uint8_t access, uint8_t granularity)
+{
+	gdt[index].base_low = (uint16_t)(base & 0xffffu);
+	gdt[index].base_middle = (uint8_t)((base >> 16) & 0xffu);
+	gdt[index].base_high = (uint8_t)((base >> 24) & 0xffu);
+	gdt[index].limit_low = (uint16_t)(limit & 0xffffu);
+	gdt[index].granularity = (uint8_t)(((limit >> 16) & 0x0fu) |
+		(granularity & 0xf0u));
+	gdt[index].access = access;
+}
+
+static void idt_set_gate(unsigned int index, uintptr_t handler, uint16_t selector,
+	uint8_t flags)
+{
+	idt[index].offset_low = (uint16_t)(handler & 0xffffu);
+	idt[index].selector = selector;
+	idt[index].zero = 0;
+	idt[index].flags = flags;
+	idt[index].offset_high = (uint16_t)((handler >> 16) & 0xffffu);
+}
+
+static void initialize_gdt(void)
+{
+	gdt_pointer.limit = sizeof(gdt) - 1;
+	gdt_pointer.base = (uint32_t)(uintptr_t)gdt;
+
+	gdt_set_gate(1, 0, 0xffffffffu, 0x9au, 0xcfu);
+	gdt_set_gate(2, 0, 0xffffffffu, 0x92u, 0xcfu);
+	gdt_set_gate(3, 0, 0xffffffffu, 0xfau, 0xcfu);
+	gdt_set_gate(4, 0, 0xffffffffu, 0xf2u, 0xcfu);
+
+	tss.ss0 = KERNEL_DATA_SELECTOR;
+	tss.esp0 = (uint32_t)(uintptr_t)(kernel_interrupt_stack + sizeof(kernel_interrupt_stack));
+	tss.iomap_base = sizeof(tss);
+	gdt_set_gate(5, (uint32_t)(uintptr_t)&tss, sizeof(tss) - 1, 0x89u, 0x00u);
+
+	load_gdt(&gdt_pointer);
+	load_task_register(TSS_SELECTOR);
+}
+
+static void initialize_idt(void)
+{
+	for (size_t i = 0; i < sizeof(idt) / sizeof(idt[0]); i++) {
+		idt[i].offset_low = 0;
+		idt[i].selector = 0;
+		idt[i].zero = 0;
+		idt[i].flags = 0;
+		idt[i].offset_high = 0;
+	}
+
+	idt_set_gate(0x80u, (uintptr_t)syscall_interrupt,
+		KERNEL_CODE_SELECTOR, 0xeeu);
+	idt_pointer.limit = sizeof(idt) - 1;
+	idt_pointer.base = (uint32_t)(uintptr_t)idt;
+	load_idt(&idt_pointer);
+}
+
+static int initialize_paging(void)
+{
+	if ((uintptr_t)__kernel_end > 16u * 1024u * 1024u ||
+		((uintptr_t)__user_text_start & (PAGE_SIZE - 1u)) != 0 ||
+		(uintptr_t)__user_text_start >= (uintptr_t)__user_text_end ||
+		(uintptr_t)__user_text_end - (uintptr_t)__user_text_start > PAGE_SIZE ||
+		((uintptr_t)__user_rodata_start & (PAGE_SIZE - 1u)) != 0 ||
+		(uintptr_t)__user_rodata_start >= (uintptr_t)__user_rodata_end ||
+		(uintptr_t)__user_rodata_end - (uintptr_t)__user_rodata_start > PAGE_SIZE ||
+		((uintptr_t)__user_stack_start & (PAGE_SIZE - 1u)) != 0 ||
+		(uintptr_t)__user_stack_end - (uintptr_t)__user_stack_start != PAGE_SIZE) {
+		return -1;
+	}
+
+	for (uint32_t directory_index = 0; directory_index < 4; directory_index++) {
+		page_directory[directory_index] =
+			(uint32_t)(uintptr_t)page_tables[directory_index] |
+			PAGE_PRESENT | PAGE_WRITABLE;
+
+		for (uint32_t table_index = 0; table_index < 1024; table_index++) {
+			uint32_t physical_address =
+				(directory_index * 1024u + table_index) * PAGE_SIZE;
+			page_tables[directory_index][table_index] =
+				physical_address | PAGE_PRESENT | PAGE_WRITABLE;
+		}
+	}
+
+	uintptr_t user_text_page = (uintptr_t)__user_text_start;
+	uintptr_t user_stack_page = (uintptr_t)__user_stack_start;
+	uintptr_t user_pages[] = {
+		user_text_page,
+		(uintptr_t)__user_rodata_start,
+		user_stack_page
+	};
+	uint32_t user_page_flags[] = {
+		PAGE_PRESENT | PAGE_USER,
+		PAGE_PRESENT | PAGE_USER,
+		PAGE_PRESENT | PAGE_USER | PAGE_WRITABLE
+	};
+
+	for (size_t i = 0; i < sizeof(user_pages) / sizeof(user_pages[0]); i++) {
+		uint32_t address = (uint32_t)user_pages[i];
+		uint32_t directory_index = address >> 22;
+		uint32_t table_index = (address >> 12) & 0x3ffu;
+
+		if (directory_index >= 4) {
+			return -1;
+		}
+		page_directory[directory_index] |= PAGE_USER;
+		page_tables[directory_index][table_index] =
+			(address & 0xfffff000u) | user_page_flags[i];
+	}
+
+	uint32_t page_directory_address = (uint32_t)(uintptr_t)page_directory;
+	uint32_t cr0;
+	__asm__ volatile ("mov %0, %%cr3" : : "r"(page_directory_address) : "memory");
+	__asm__ volatile ("mov %%cr0, %0" : "=r"(cr0));
+	cr0 |= 0x80010000u;
+	__asm__ volatile ("mov %0, %%cr0" : : "r"(cr0) : "memory");
+	return 0;
+}
+
+int privilege_initialize(void)
+{
+	initialize_gdt();
+	initialize_idt();
+	if (initialize_paging() != 0) {
+		return -1;
+	}
+	return 0;
+}
+
+void userland_demo_run(void)
+{
+	terminal_writestring("Entering ring 3...\n");
+	int exit_code = enter_user_mode((uint32_t)(uintptr_t)__user_text_start,
+		(uint32_t)(uintptr_t)__user_stack_end);
+
+	if (exit_code == 42) {
+		terminal_writestring("User task exited with code 42\n");
+	} else {
+		terminal_writestring("User task exited with an unexpected code\n");
+	}
+}

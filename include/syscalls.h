@@ -23,6 +23,15 @@ static inline int syscall_write(const char* str) {
     return ret;
 }
 
+static inline void syscall_exit(int status) {
+    __asm__ __volatile__ (
+        "int $0x80"
+        :
+        : "a" (SYSCALL_EXIT), "b" (status)
+        : "memory"
+    );
+}
+
 void syscall_handler(registers_t* regs);
 
 #endif

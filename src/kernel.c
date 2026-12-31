@@ -8,6 +8,7 @@
 #include "test_framework.h"
 #include "debug.h"
 #include "graphics.h"
+#include "privilege.h"
 
 log_suite_t KERNEL = { .level = LOG_INFO };
 
@@ -25,10 +26,18 @@ void kernel_main(void)
 	terminal_writestring("Kernel initializing...\n");
 	debug_init();
 
+	if (privilege_initialize() != 0) {
+		terminal_writestring("Privilege subsystem initialization failed\n");
+		for (;;) {
+			__asm__ volatile ("cli; hlt");
+		}
+	}
+
 	if (fs_init()) {
 		LOG_ERROR("Filesystem initialization failed");
 	}
 	
+	userland_demo_run();
 	shell_initialize();
 	test_framework_init();
 

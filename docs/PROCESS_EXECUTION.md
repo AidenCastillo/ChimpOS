@@ -1,60 +1,33 @@
 # Process Execution Guide
 
 ## Overview
-OS now supports simple single-threaded program execution. Programs can be loaded from the filesystem and executed using the `exec` command.
+The kernel now has an initial ring-3 execution demonstration. At boot it runs a
+small built-in user task using a dedicated user code page, a user stack page,
+and the `int 0x80` write/exit calls.
 
-## How It Works
+This is an architecture prototype, not yet a general process or executable
+loader. The shell's existing `exec` command still runs raw code in kernel mode
+and must not be used for untrusted binaries.
 
-1. **exec_binary()** - Takes a memory buffer containing executable code and runs it
-2. **cmd_exec()** - Shell command that loads a file and passes it to exec_binary()
-3. Programs return an exit code that's displayed after execution
+## Current ring-3 demonstration
 
-## Creating Executable Programs
+1. `privilege_initialize()` installs kernel/user GDT entries, a TSS, the
+   syscall interrupt gate, and identity paging.
+2. The initial page tables keep memory supervisor-only except for the demo's
+   read-only user code/data page and writable user stack page.
+3. `userland_demo_run()` enters ring 3. `syscall_write()` accepts strings only
+   from the demo's user page, and `syscall_exit()` returns to the kernel.
 
-### Option 1: Simple Function Approach (Current Implementation)
+## Limitations
 
-1. Compile your program as a relocatable object file
-2. Extract the binary code
-3. Store it in your filesystem
-4. Execute it with the `exec` command
-
-### Example: Compiling helloWorld.c
-
-```bash
-# Compile to object file
-i386-elf-gcc -c -ffreestanding -O2 -Iinclude src/drivers/shell/helloWorld.c -o helloWorld.o
-
-# Extract the .text section (executable code)
-i386-elf-objcopy -O binary -j .text helloWorld.o helloWorld.bin
-
-# The .bin file can now be loaded into your filesystem
-```
-
-Can also run `compile_program.sh` script to automate this.
-
-### Adding Programs to Your Filesystem
-
-You'll need to modify your filesystem initialization to include programs. In your filesystem code, add:
-
-```c
-// Load program binary
-file_t* hello_prog = fs_open("helloworld", O_CREAT | O_WRONLY);
-fs_write(hello_prog, helloworld_binary_data, sizeof(helloworld_binary_data));
-fs_close(hello_prog);
-```
-
-## Usage in Shell
-
-```
-user@host:/$ exec helloworld
-Executing helloworld...
-Process exited with code: 55
-```
-
-## Current Limitations
-
-1. **Single-threaded**: Programs run in the kernel's context
-2. **No memory protection**: Programs have full system access
-3. **No arguments**: Can't pass command-line arguments yet
-4. **Simple format**: Only raw binary code, no ELF parsing
-5. **Fixed buffer**: Programs limited to 4KB
+* The demo is a single built-in task; there is no scheduler or per-process page
+  directory.
+* Only `write` and `exit` are implemented. The write call is bounded to the
+  demo's mapped user code/read-only-data pages.
+* User-mode exception recovery is not implemented; an unexpected fault can
+  reset the machine.
+* There is no ELF loader, user heap, argument/environment handling, or general
+  user-program loading from the filesystem.
+* The initial identity map covers the first 16 MiB and assumes the kernel and
+  its static data fit there.
+* The existing shell `exec` path is not a user-mode execution facility.
