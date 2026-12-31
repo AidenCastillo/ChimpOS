@@ -46,12 +46,26 @@ int ramdisk_write(file_t* file, const void* buffer, size_t size) {
 
     if (file->flags & O_WRONLY) {
         uint32_t offset = (uint32_t)file->fs_data;
-        if (offset + size > RAMDISK_SIZE) {
-            size = RAMDISK_SIZE - offset; // Prevent overflow
+        file_t* stored_file = NULL;
+
+        for (int i = 0; i < MAX_FILES; i++) {
+            if (disk_files[i] && disk_files[i]->fs_data == file->fs_data) {
+                stored_file = disk_files[i];
+                break;
+            }
+        }
+
+        if (stored_file == NULL || offset > RAMDISK_SIZE ||
+            size > RAMDISK_SIZE - offset ||
+            (offset % FILE_SIZE_LIMIT) + size > FILE_SIZE_LIMIT ||
+            file->size > FILE_SIZE_LIMIT ||
+            size > FILE_SIZE_LIMIT - file->size) {
+            return -1;
         }
 
         memcpy(&disk_data[offset], buffer, size);
         file->size += size; // Update file size
+        stored_file->size = file->size;
         return size;
     }
     return -1;

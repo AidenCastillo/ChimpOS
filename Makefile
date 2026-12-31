@@ -45,6 +45,7 @@ C_OBJECTS := $(patsubst $(SRC_DIR)/%.c,$(BUILD_DIR)/%.o,$(C_SOURCES))
 
 # Find all assembly files recursively
 ASM_SOURCES := $(wildcard $(SRC_DIR)/*.s) $(wildcard $(SRC_DIR)/*/*.s) $(wildcard $(SRC_DIR)/*/*/*.s)
+ASM_SOURCES := $(filter-out $(SRC_DIR)/bin/user_entry.s,$(ASM_SOURCES))
 ASM_OBJECTS := $(patsubst $(SRC_DIR)/%.s,$(BUILD_DIR)/%.o,$(ASM_SOURCES))
 
 # Kernel output
@@ -58,20 +59,20 @@ all: iso
 BIN_SOURCES := $(wildcard src/bin/*.c)
 BIN_BINS := $(patsubst src/bin/%.c,$(BUILD_DIR)/%.bin,$(BIN_SOURCES))
 BIN_OBJS := $(patsubst src/bin/%.c,$(BUILD_DIR)/%.bin.o,$(BIN_SOURCES))
+USER_ENTRY_OBJECT := $(BUILD_DIR)/user/user_entry.o
 
-# Generic rule to build any .bin from src/bin/*.c
-$(BUILD_DIR)/%.bin: src/bin/%.c | $(BUILD_DIR)
-	$(CC) -c -ffreestanding -O2 -fno-pic -Iinclude $< -o $(BUILD_DIR)/$*.o
-	@if i386-elf-objdump -h $(BUILD_DIR)/$*.o | grep -q ".text.startup"; then \
-		$(OBJCOPY) -O binary -j .text.startup $(BUILD_DIR)/$*.o $@; \
-	else \
-		$(OBJCOPY) -O binary -j .text $(BUILD_DIR)/$*.o $@; \
-	fi
-	@if [ ! -s $@ ]; then \
-		echo "Warning: $@ is empty, trying full binary extraction..."; \
-		$(OBJCOPY) -O binary $(BUILD_DIR)/$*.o $@; \
-	fi
-	@rm -f $(BUILD_DIR)/$*.o
+$(USER_ENTRY_OBJECT): $(SRC_DIR)/bin/user_entry.s | $(BUILD_DIR)
+	@mkdir -p $(dir $@)
+	$(AS) $(ASFLAGS) $< -o $@
+
+# User images use fixed virtual addresses so code and static data can be loaded safely.
+$(BUILD_DIR)/%.bin: src/bin/%.c $(USER_ENTRY_OBJECT) user_program.ld | $(BUILD_DIR)
+	@mkdir -p $(BUILD_DIR)/user
+	$(CC) -c -ffreestanding -O2 -fno-pic -fno-pie -fno-stack-protector \
+		-fno-builtin -Iinclude $< -o $(BUILD_DIR)/user/$*.o
+	$(LD) -nostdlib -T user_program.ld -o $(BUILD_DIR)/user/$*.elf \
+		$(USER_ENTRY_OBJECT) $(BUILD_DIR)/user/$*.o
+	$(OBJCOPY) -O binary -j .usertext -j .userdata $(BUILD_DIR)/user/$*.elf $@
 
 # Generic rule to convert .bin to .bin.o with proper symbol renaming
 $(BUILD_DIR)/%.bin.o: $(BUILD_DIR)/%.bin | $(BUILD_DIR)

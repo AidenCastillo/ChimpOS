@@ -28,6 +28,25 @@ SECTIONS
 		*(.text)
 	}
 
+	.usertext ALIGN(4K) :
+	{
+		__user_text_start = .;
+		*(.usertext)
+		__user_code_end = .;
+		__user_rodata_start = .;
+		*(.userrodata)
+		__user_rodata_end = .;
+		__user_text_end = .;
+	}
+
+	.userdata ALIGN(4K) (NOLOAD) :
+	{
+		__user_data_start = .;
+		*(.userdata)
+		. = ALIGN(4K);
+		__user_data_end = .;
+	}
+
 	/* Read-only data. */
 	.rodata BLOCK(4K) : ALIGN(4K)
 	{
@@ -46,6 +65,26 @@ SECTIONS
 		*(COMMON)
 		*(.bss)
 	}
+
+	.userstack ALIGN(4K) (NOLOAD) :
+	{
+		__user_stack_start = .;
+		*(.userstack)
+		. = ALIGN(4K);
+		__user_stack_end = .;
+	}
+
+	__kernel_end = .;
+	ASSERT((__user_text_end - __user_text_start) <= 4096,
+		"ring-3 demo code and data must fit in one page")
+	ASSERT(__user_text_start == 0x205000,
+		"user program image is linked for address 0x205000")
+	ASSERT(__user_data_start == 0x206000,
+		"user program data is linked for address 0x206000")
+	ASSERT((__user_data_end - __user_data_start) == 4096,
+		"user data area must be one page")
+	ASSERT(__kernel_end <= 16M,
+		"kernel must fit inside the initial 16 MiB identity map")
 
 	/* The compiler may produce other sections, by default it will put them in
 	   a segment with the same name. Simply add stuff here as needed. */

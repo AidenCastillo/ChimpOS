@@ -2,6 +2,8 @@
 #include <stdint.h>
 
 #include "privilege.h"
+#include "memory.h"
+#include "process.h"
 #include "terminal.h"
 
 #define PAGE_SIZE 4096u
@@ -85,6 +87,8 @@ static table_pointer_t idt_pointer;
 static uint32_t page_directory[1024] __attribute__((aligned(PAGE_SIZE)));
 static uint32_t page_tables[4][1024] __attribute__((aligned(PAGE_SIZE)));
 static uint8_t kernel_interrupt_stack[PAGE_SIZE] __attribute__((aligned(PAGE_SIZE)));
+static uint8_t user_data[PAGE_SIZE]
+	__attribute__((section(".userdata"), aligned(PAGE_SIZE), used));
 static uint8_t user_stack[PAGE_SIZE]
 	__attribute__((section(".userstack"), aligned(PAGE_SIZE), used));
 
@@ -99,8 +103,8 @@ extern void user_mode_return(void);
 
 extern uint8_t __user_text_start[];
 extern uint8_t __user_text_end[];
-extern uint8_t __user_rodata_start[];
-extern uint8_t __user_rodata_end[];
+extern uint8_t __user_data_start[];
+extern uint8_t __user_data_end[];
 extern uint8_t __user_stack_start[];
 extern uint8_t __user_stack_end[];
 extern uint8_t __kernel_end[];
@@ -166,12 +170,13 @@ static void initialize_idt(void)
 static int initialize_paging(void)
 {
 	if ((uintptr_t)__kernel_end > 16u * 1024u * 1024u ||
+		(uintptr_t)__user_text_start != 0x205000u ||
+		(uintptr_t)__user_data_start != 0x206000u ||
 		((uintptr_t)__user_text_start & (PAGE_SIZE - 1u)) != 0 ||
 		(uintptr_t)__user_text_start >= (uintptr_t)__user_text_end ||
 		(uintptr_t)__user_text_end - (uintptr_t)__user_text_start > PAGE_SIZE ||
-		((uintptr_t)__user_rodata_start & (PAGE_SIZE - 1u)) != 0 ||
-		(uintptr_t)__user_rodata_start >= (uintptr_t)__user_rodata_end ||
-		(uintptr_t)__user_rodata_end - (uintptr_t)__user_rodata_start > PAGE_SIZE ||
+		((uintptr_t)__user_data_start & (PAGE_SIZE - 1u)) != 0 ||
+		(uintptr_t)__user_data_end - (uintptr_t)__user_data_start != PAGE_SIZE ||
 		((uintptr_t)__user_stack_start & (PAGE_SIZE - 1u)) != 0 ||
 		(uintptr_t)__user_stack_end - (uintptr_t)__user_stack_start != PAGE_SIZE) {
 		return -1;
@@ -191,15 +196,16 @@ static int initialize_paging(void)
 	}
 
 	uintptr_t user_text_page = (uintptr_t)__user_text_start;
+	uintptr_t user_data_page = (uintptr_t)__user_data_start;
 	uintptr_t user_stack_page = (uintptr_t)__user_stack_start;
 	uintptr_t user_pages[] = {
 		user_text_page,
-		(uintptr_t)__user_rodata_start,
+		user_data_page,
 		user_stack_page
 	};
 	uint32_t user_page_flags[] = {
 		PAGE_PRESENT | PAGE_USER,
-		PAGE_PRESENT | PAGE_USER,
+		PAGE_PRESENT | PAGE_USER | PAGE_WRITABLE,
 		PAGE_PRESENT | PAGE_USER | PAGE_WRITABLE
 	};
 
@@ -225,6 +231,20 @@ static int initialize_paging(void)
 	return 0;
 }
 
+static void set_user_page_writable(uintptr_t address, int writable)
+{
+	uint32_t directory_index = (uint32_t)(address >> 22);
+	uint32_t table_index = (uint32_t)((address >> 12) & 0x3ffu);
+	uint32_t* entry = &page_tables[directory_index][table_index];
+
+	if (writable) {
+		*entry |= PAGE_WRITABLE;
+	} else {
+		*entry &= ~PAGE_WRITABLE;
+	}
+	__asm__ volatile ("invlpg (%0)" : : "r"(address) : "memory");
+}
+
 int privilege_initialize(void)
 {
 	initialize_gdt();
@@ -233,6 +253,33 @@ int privilege_initialize(void)
 		return -1;
 	}
 	return 0;
+}
+
+int exec_user_binary(const void* image, size_t size)
+{
+	if (image == NULL || size < PROCESS_EXEC_IMAGE_MIN_SIZE ||
+		size > PROCESS_EXEC_IMAGE_MAX_SIZE) {
+		return -1;
+	}
+
+	const uint8_t* image_bytes = (const uint8_t*)image;
+	uint32_t image_magic = (uint32_t)image_bytes[0] |
+		((uint32_t)image_bytes[1] << 8) |
+		((uint32_t)image_bytes[2] << 16) |
+		((uint32_t)image_bytes[3] << 24);
+	if (image_magic != PROCESS_EXEC_IMAGE_MAGIC) {
+		return -1;
+	}
+
+	set_user_page_writable((uintptr_t)__user_text_start, 1);
+	memset(__user_text_start, 0, 2u * PAGE_SIZE);
+	memcpy(__user_text_start, image, (uint32_t)size);
+	set_user_page_writable((uintptr_t)__user_text_start, 0);
+	memset(__user_stack_start, 0, PAGE_SIZE);
+
+	return enter_user_mode((uint32_t)(uintptr_t)__user_text_start +
+		PROCESS_EXEC_ENTRY_OFFSET,
+		(uint32_t)(uintptr_t)__user_stack_end);
 }
 
 void userland_demo_run(void)

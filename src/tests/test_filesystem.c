@@ -73,7 +73,9 @@ static bool test_fs_write(void) {
     }
 
     const char* test_data = "Test data for filesystem";
-    int bytes_written = fs_write(file, test_data, strlen(test_data) + 1);
+    size_t test_size = strlen(test_data) + 1;
+    size_t expected_size = file->size + test_size;
+    int bytes_written = fs_write(file, test_data, test_size);
     if (bytes_written < 0) {
         terminal_writestring("Error writing to file\n");
         fs_close(file);
@@ -94,6 +96,25 @@ static bool test_fs_write(void) {
         terminal_writestring(buffer);
         fs_close(file);
         return false; // Contents do not match
+    }
+
+    fs_close(file);
+
+    file = fs_open("testfile.txt", O_RDONLY);
+    if (file == NULL || file->size != expected_size) {
+        terminal_writestring("File size was not preserved after reopening\n");
+        if (file != NULL) {
+            fs_close(file);
+        }
+        return false;
+    }
+
+    memset(buffer, 0, sizeof(buffer));
+    bytes_read = fs_read(file, buffer, test_size);
+    if (bytes_read != (int)test_size || strcmp(buffer, test_data) != 0) {
+        terminal_writestring("Reopened file contents do not match\n");
+        fs_close(file);
+        return false;
     }
 
     fs_close(file);

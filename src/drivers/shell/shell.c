@@ -205,12 +205,26 @@ static void cmd_exec(int argc, char** argv) {
         return;
     }
 
-    // Read the binary into memory
-    char buffer[4096];
-    int bytes_read = fs_read(file, buffer, sizeof(buffer));
+    size_t image_size = file->size;
+    if (image_size < PROCESS_EXEC_IMAGE_MIN_SIZE ||
+        image_size > PROCESS_EXEC_IMAGE_MAX_SIZE) {
+        fs_close(file);
+        terminal_writestring("Error: unsupported executable image size\n");
+        return;
+    }
+
+    void* buffer = heap_malloc(image_size);
+    if (buffer == NULL) {
+        fs_close(file);
+        terminal_writestring("Error: not enough memory to load program\n");
+        return;
+    }
+
+    int bytes_read = fs_read(file, buffer, image_size);
     fs_close(file);
 
-    if (bytes_read <= 0) {
+    if (bytes_read != (int)image_size) {
+        heap_free(buffer);
         terminal_writestring("Error: cannot read file\n");
         return;
     }
@@ -220,12 +234,12 @@ static void cmd_exec(int argc, char** argv) {
     terminal_writestring("...\n");
 
     // Execute the binary
-    int result = exec_binary(buffer, bytes_read);
+    int result = exec_binary(buffer, (size_t)bytes_read);
+    heap_free(buffer);
     
     char result_buf[32];
     terminal_writestring("Process exited with code: ");
     itoa(result, result_buf, 10);
-    shell_register_command("graphics", cmd_graphics, "Display graphics mode demo");
     terminal_writestring(result_buf);
     terminal_writestring("\n");
 }
@@ -242,7 +256,7 @@ void shell_initialize(void) {
     shell_register_command("touch", cmd_touch, "Create an empty file or updates file timestamps");
     // shell_register_command("rm", cmd_rm, "Remove files");
     shell_register_command("ls", cmd_ls, "List directory contents");
-    shell_register_command("exec", cmd_exec, "Execute a binary file");
+    shell_register_command("exec", cmd_exec, "Run a user program");
     shell_register_command("graphics", cmd_graphics, "Display graphics mode demo");
     shell_register_command("tetris", tetris_main, "Play a game of Tetris");
     // shell_register_command("mkdir", cmd_mkdir, "Create a new directory");

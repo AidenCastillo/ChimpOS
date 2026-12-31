@@ -2,9 +2,7 @@
 #include "terminal.h"
 
 extern uint8_t __user_text_start[];
-extern uint8_t __user_text_end[];
-extern uint8_t __user_rodata_start[];
-extern uint8_t __user_rodata_end[];
+extern uint8_t __user_data_start[];
 extern void user_mode_return(void);
 
 void syscall_handler(registers_t* regs) {
@@ -16,11 +14,11 @@ void syscall_handler(registers_t* regs) {
             uintptr_t remaining;
 
             if (address >= (uintptr_t)__user_text_start &&
-                address < (uintptr_t)__user_text_end) {
-                end = (uintptr_t)__user_text_end;
-            } else if (address >= (uintptr_t)__user_rodata_start &&
-                address < (uintptr_t)__user_rodata_end) {
-                end = (uintptr_t)__user_rodata_end;
+                address < (uintptr_t)__user_text_start + 4096u) {
+                end = (uintptr_t)__user_text_start + 4096u;
+            } else if (address >= (uintptr_t)__user_data_start &&
+                address < (uintptr_t)__user_data_start + 4096u) {
+                end = (uintptr_t)__user_data_start + 4096u;
             } else {
                 regs->eax = (uint32_t)-1;
                 break;

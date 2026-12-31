@@ -1,33 +1,42 @@
 # Process Execution Guide
 
-## Overview
-The kernel now has an initial ring-3 execution demonstration. At boot it runs a
-small built-in user task using a dedicated user code page, a user stack page,
-and the `int 0x80` write/exit calls.
+## Running a user program
 
-This is an architecture prototype, not yet a general process or executable
-loader. The shell's existing `exec` command still runs raw code in kernel mode
-and must not be used for untrusted binaries.
+The filesystem is populated with the built-in programs during startup. Run
+either from the shell:
 
-## Current ring-3 demonstration
+```
+exec terminalProg
+exec helloworld
+```
 
-1. `privilege_initialize()` installs kernel/user GDT entries, a TSS, the
-   syscall interrupt gate, and identity paging.
-2. The initial page tables keep memory supervisor-only except for the demo's
-   read-only user code/data page and writable user stack page.
-3. `userland_demo_run()` enters ring 3. `syscall_write()` accepts strings only
-   from the demo's user page, and `syscall_exit()` returns to the kernel.
+`terminalProg` demonstrates `syscall_write()` and `helloworld` demonstrates
+returning an exit code. The `exec` command loads a fixed-layout image from the
+filesystem, copies it into the user code/data pages, and enters ring 3. Returning
+from `main()` calls the user exit syscall and returns the status to the shell.
 
-## Limitations
+## Adding a program
 
-* The demo is a single built-in task; there is no scheduler or per-process page
-  directory.
-* Only `write` and `exit` are implemented. The write call is bounded to the
-  demo's mapped user code/read-only-data pages.
-* User-mode exception recovery is not implemented; an unexpected fault can
-  reset the machine.
-* There is no ELF loader, user heap, argument/environment handling, or general
-  user-program loading from the filesystem.
-* The initial identity map covers the first 16 MiB and assumes the kernel and
-  its static data fit there.
-* The existing shell `exec` path is not a user-mode execution facility.
+Add a C source file under `src/bin/`, then add its start/end symbols and a name
+to the `programs` table in `include/programs.h`. The Makefile builds each
+program with `user_program.ld` and the shared `src/bin/user_entry.s` startup
+stub. Rebuild the ISO and boot it; the program will be copied into the RAM disk
+and can be run with `exec <name>`.
+
+`compile_program.sh <source.c>` also produces an image in this format. To run
+that program from the booted OS, it must still be included in the embedded
+program table and rebuilt into the ISO.
+
+User programs can include `syscalls.h` and call `syscall_write("text\n")`.
+Returning from `main()` exits through syscall 2; code should not call kernel
+functions directly.
+
+## Image layout and limits
+
+The current executable format is a raw, fixed-address, two-page image with a
+small magic value. Code and read-only data share one page; writable data and
+BSS use the second page. The image is linked for the user code address used by
+the current i386 identity map, and images larger than those pages are rejected.
+This is not ELF and does not support arguments, independent address spaces, or
+a scheduler. User-mode exception recovery is not implemented, so an unexpected
+fault can reset the machine.
