@@ -12,6 +12,7 @@ void read_line(char* buffer, int max_len);
 bool keyboard_is_key_pressed(int key);
 char get_key(char scancode);
 char get_scancode(void);
+bool keyboard_try_get_scancode(uint8_t* scancode);
 
 
 #endif

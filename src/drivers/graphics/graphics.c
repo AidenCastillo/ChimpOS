@@ -588,7 +588,7 @@ static void set_vga_mode_13()
 
 void graphics_init_buffers(void)
 {
-        buffer_size = current_graphics_mode.width * current_graphics_mode.height;
+        buffer_size = (uint32_t)current_graphics_mode.pitch * current_graphics_mode.height;
 
         front_buffer = (uint8_t*)current_graphics_mode.frame_buffer;
 
@@ -605,6 +605,7 @@ void graphics_initialize(void)
 {
     /* Set VGA mode 0x13 using I/O ports */
     set_vga_mode_13();
+    graphics_setup_palette();
     graphics_init_buffers();
     graphics_clear_screen(BLACK);
     graphics_swap_buffers();
@@ -622,34 +623,39 @@ void graphics_swap_buffers(void)
 
 void graphics_set_pixel(uint32_t x, uint32_t y, uint8_t color)
 {
-    back_buffer[y * 320 + x] = color;
+    if (!back_buffer || x >= current_graphics_mode.width ||
+        y >= current_graphics_mode.height) {
+        return;
+    }
+
+    back_buffer[y * current_graphics_mode.pitch + x] = color;
 }
 
 
 void graphics_clear_screen(uint8_t color)
 {
-    // uint8_t* framebuffer = (uint8_t*)current_graphics_mode.frame_buffer;
-    // uint32_t pixels = current_graphics_mode.width * current_graphics_mode.height;
-    
-    // for (uint32_t i = 0; i < pixels; i++) {
-    //     framebuffer[i] = color;
-    // }
-    // memset(back_buffer, color, buffer_size);
-     for (uint32_t y = 0; y < current_graphics_mode.height; y++) {
-        for (uint32_t x = 0; x < current_graphics_mode.width; x++) {
-            graphics_set_pixel(x, y, color);
-        }
+    if (back_buffer) {
+        memset(back_buffer, color, buffer_size);
     }
 }
 
 void graphics_fill_rect(uint32_t x, uint32_t y, uint32_t width, uint32_t height, uint8_t color)
 {
+    if (!back_buffer || x >= current_graphics_mode.width ||
+        y >= current_graphics_mode.height) {
+        return;
+    }
+
+    if (width > current_graphics_mode.width - x) {
+        width = current_graphics_mode.width - x;
+    }
+    if (height > current_graphics_mode.height - y) {
+        height = current_graphics_mode.height - y;
+    }
+
     for (uint32_t row = 0; row < height; row++) {
-        if (y + row >= current_graphics_mode.height) break;
-        for (uint32_t col = 0; col < width; col++) {
-            if (x + col >= current_graphics_mode.width) break;
-            graphics_set_pixel(x + col, y + row, color);
-        }
+        memset(back_buffer + (y + row) * current_graphics_mode.pitch + x,
+               color, width);
     }
 }
 
@@ -742,17 +748,30 @@ void graphics_draw_char_4x6(char c, uint32_t x, uint32_t y, uint8_t color)
 
 void graphics_set_palette_color(uint8_t index, uint8_t r, uint8_t g, uint8_t b)
 {
-    /* Set DAC palette (only works in 8-bit color mode) */
-    /* This would require writing to I/O ports 0x3C8 and 0x3C9 */
-    /* For now, this is a placeholder - palette is typically set by BIOS */
-    (void)index;
-    (void)r;
-    (void)g;
-    (void)b;
+    outb(0x3C8, index);
+    outb(0x3C9, r >> 2);
+    outb(0x3C9, g >> 2);
+    outb(0x3C9, b >> 2);
 }
 
 void graphics_setup_palette(void)
 {
-    /* Standard VGA palette would be set by BIOS at startup */
-    /* This is a placeholder for future palette management */
+    static const uint8_t palette[16][3] = {
+        {0, 0, 0},       {0, 0, 170},     {0, 170, 0},     {0, 170, 170},
+        {170, 0, 0},     {170, 0, 170},   {170, 85, 0},    {170, 170, 170},
+        {85, 85, 85},    {85, 85, 255},   {85, 255, 85},   {85, 255, 255},
+        {255, 85, 85},   {255, 85, 255},  {255, 255, 85},  {255, 255, 255}
+    };
+
+    for (uint8_t i = 0; i < 16; i++) {
+        graphics_set_palette_color(i, palette[i][0], palette[i][1], palette[i][2]);
+    }
+}
+
+void graphics_wait_for_vsync(void)
+{
+    while (inb(0x3DA) & 0x08) {
+    }
+    while (!(inb(0x3DA) & 0x08)) {
+    }
 }

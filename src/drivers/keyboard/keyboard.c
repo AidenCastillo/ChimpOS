@@ -130,10 +130,20 @@ bool keyboard_is_key_pressed(int key) {
 }
 
 char get_key(char scancode) {
-    return keyboard_map[scancode];
+    uint8_t code = (uint8_t)scancode;
+    return code < sizeof(keyboard_map) ? keyboard_map[code] : 0;
 }
 
 char get_scancode(void) {
     while (!keyboard_data_ready());
     return inb(0x60);
+}
+
+bool keyboard_try_get_scancode(uint8_t* scancode) {
+    if (!scancode || !keyboard_data_ready()) {
+        return false;
+    }
+
+    *scancode = inb(0x60);
+    return true;
 }

@@ -64,5 +64,6 @@ void graphics_draw_char(char c, uint32_t x, uint32_t y, uint8_t color);
 void graphics_draw_char_8x8(char c, uint32_t x, uint32_t y, uint8_t color);
 void graphics_draw_char_4x6(char c, uint32_t x, uint32_t y, uint8_t color);
 void graphics_swap_buffers(void);
+void graphics_wait_for_vsync(void);
 
 #endif
