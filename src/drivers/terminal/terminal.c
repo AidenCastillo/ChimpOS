@@ -30,6 +30,35 @@ static terminal_cell_t terminal_buffer[ROWS][COLS];
 
 static cursor_position_t prompt_position;
 
+#ifdef QEMU_TEST
+static void terminal_serial_write(char c)
+{
+	if (c == '\n') {
+		__asm__ volatile ("outb %0, %1" : : "a"((uint8_t)'\r'), "Nd"((uint16_t)0x3F8));
+	}
+
+	while (1) {
+		uint8_t status;
+		__asm__ volatile ("inb %1, %0" : "=a"(status) : "Nd"((uint16_t)0x3FD));
+		if (status & 0x20) {
+			break;
+		}
+	}
+	__asm__ volatile ("outb %0, %1" : : "a"((uint8_t)c), "Nd"((uint16_t)0x3F8));
+}
+
+static void terminal_serial_initialize(void)
+{
+	__asm__ volatile ("outb %0, %1" : : "a"((uint8_t)0x00), "Nd"((uint16_t)0x3F9));
+	__asm__ volatile ("outb %0, %1" : : "a"((uint8_t)0x80), "Nd"((uint16_t)0x3FB));
+	__asm__ volatile ("outb %0, %1" : : "a"((uint8_t)0x03), "Nd"((uint16_t)0x3F8));
+	__asm__ volatile ("outb %0, %1" : : "a"((uint8_t)0x00), "Nd"((uint16_t)0x3F9));
+	__asm__ volatile ("outb %0, %1" : : "a"((uint8_t)0x03), "Nd"((uint16_t)0x3FB));
+	__asm__ volatile ("outb %0, %1" : : "a"((uint8_t)0xC7), "Nd"((uint16_t)0x3FA));
+	__asm__ volatile ("outb %0, %1" : : "a"((uint8_t)0x0B), "Nd"((uint16_t)0x3FC));
+}
+#endif
+
 #define HISTORY_SIZE 100
 static char* command_history[HISTORY_SIZE];
 static size_t history_count = 0;
@@ -60,6 +89,9 @@ static inline terminal_cell_t t_cell_entry(unsigned char c, uint8_t color) {
 
 void terminal_initialize(void)
 {
+#ifdef QEMU_TEST
+	terminal_serial_initialize();
+#endif
     terminal_row = 0;
     terminal_column = 0;
 
@@ -335,6 +367,9 @@ void terminal_writestring_colored(const char* data, enum vga_color fg, enum vga_
 
 void terminal_putchar(char c) 
 {
+#ifdef QEMU_TEST
+	terminal_serial_write(c);
+#endif
 	if (terminal_row >= ROWS) {
     	terminal_row = ROWS - 1;
 	}

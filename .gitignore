@@ -2,3 +2,8 @@
 /build
 os.iso
 kernel.bin
+__pycache__
+.venv
+/build-qemu-test
+os-qemu-test.iso
+kernel-qemu-test.bin

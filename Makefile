@@ -7,6 +7,9 @@ OBJCOPY = i386-elf-objcopy
 GDB ?= 0 # Set to 1 to enable GDB support in QEMU
 
 DEBUG ?= 0 # Set to 1 to enable debug logs
+QEMU_TEST ?= 0 # Set to 1 to mirror terminal output to COM1 for automated tests
+QEMU ?= qemu-system-i386
+UV ?= uv
 
 # if debug is enabled, make a c variable for it
 ifeq ($(DEBUG),1)
@@ -26,6 +29,9 @@ COMPONENT_FLAGS = -DFS_$(FS_TYPE) -DSCHEDULER_$(SCHEDULER)
 
 # Add to CFLAGS
 CFLAGS = -c -g -std=gnu99 -ffreestanding -O2 -Wall -Wextra -Iinclude $(COMPONENT_FLAGS) $(foreach var,$(CVARS),-D$(var))
+ifeq ($(QEMU_TEST),1)
+CFLAGS += -DQEMU_TEST
+endif
 LDFLAGS = -ffreestanding -O2 -nostdlib
 
 # asm flags, intel syntax
@@ -34,6 +40,9 @@ ASFLAGS = -msyntax=intel -mnaked-reg -mmnemonic=intel
 # Directories
 SRC_DIR := src
 BUILD_DIR := build
+ifeq ($(QEMU_TEST),1)
+BUILD_DIR := build-qemu-test
+endif
 ISO_DIR := $(BUILD_DIR)/iso
 GRUB_DIR := $(ISO_DIR)/boot/grub
 
@@ -51,6 +60,10 @@ ASM_OBJECTS := $(patsubst $(SRC_DIR)/%.s,$(BUILD_DIR)/%.o,$(ASM_SOURCES))
 # Kernel output
 KERNEL = kernel.bin
 ISO = os.iso
+ifeq ($(QEMU_TEST),1)
+KERNEL = kernel-qemu-test.bin
+ISO = os-qemu-test.iso
+endif
 
 # Default target
 all: iso 
@@ -75,12 +88,12 @@ $(BUILD_DIR)/%.bin: src/bin/%.c $(USER_ENTRY_OBJECT) user_program.ld | $(BUILD_D
 	$(OBJCOPY) -O binary -j .usertext -j .userdata $(BUILD_DIR)/user/$*.elf $@
 
 # Generic rule to convert .bin to .bin.o with proper symbol renaming
-$(BUILD_DIR)/%.bin.o: $(BUILD_DIR)/%.bin | $(BUILD_DIR)
+$(BUILD_DIR)/%.bin.o: $(BUILD_DIR)/%.bin Makefile | $(BUILD_DIR)
 	$(OBJCOPY) -I binary -O elf32-i386 -B i386 \
 		--rename-section .data=.rodata,alloc,load,readonly,data,contents \
-		--redefine-sym _binary_build_$*_bin_start=$*_bin_start \
-		--redefine-sym _binary_build_$*_bin_end=$*_bin_end \
-		--redefine-sym _binary_build_$*_bin_size=$*_bin_size \
+		--redefine-sym _binary_$(subst -,_,$(subst /,_,$(BUILD_DIR)))_$*_bin_start=$*_bin_start \
+		--redefine-sym _binary_$(subst -,_,$(subst /,_,$(BUILD_DIR)))_$*_bin_end=$*_bin_end \
+		--redefine-sym _binary_$(subst -,_,$(subst /,_,$(BUILD_DIR)))_$*_bin_size=$*_bin_size \
 		$< $@
 # Assemble bootloader (assume boot.s is at project root)
 $(BUILD_DIR)/boot.o: boot.s | $(BUILD_DIR)
@@ -135,9 +148,15 @@ run-ramdisk: ramdisk-os
 	qemu-system-i386 $(QEMU_FLAGS) -cdrom $(ISO)
 run-harddrive: harddrive-os
 	qemu-system-i386 $(QEMU_FLAGS) -cdrom $(ISO)
+
+# Boot the test build and run the pytest QEMU suite.
+qemu-test:
+	$(MAKE) iso QEMU_TEST=1 QEMU="$(QEMU)"
+	$(UV) run --group test pytest -v --qemu "$(QEMU)" --iso "os-qemu-test.iso"
+
 # Clean everything
 clean:
-	rm -rf $(BUILD_DIR) $(KERNEL) $(ISO) isodir
+	rm -rf build build-qemu-test kernel.bin os.iso kernel-qemu-test.bin os-qemu-test.iso isodir
 
 # Create build directory if missing
 $(BUILD_DIR):

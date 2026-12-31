@@ -32,6 +32,16 @@ To execute debug only functions and have automated tests ran at the beginning of
 During one of the custom make bootups, you have the option to boot with QEMU and use the GDB features associated with it.
 To run GDB, set `GDB=1` in your make command (ex. `make run-ramdisk GDB=1`). Then in a separate terminal, run `gdb` and type `target remote localhost:1234`
 
+# Automated QEMU tests
+With Python 3, uv, and QEMU installed, run `make qemu-test` to build a separate test
+image, boot it without a display, and exercise commands through QEMU's QMP interface.
+uv creates and syncs the project's `.venv` with pytest from `pyproject.toml`.
+The tests verify keyboard entry and backspace editing, then run `exec helloworld`
+and assert its output and exit code; pytest reports each test independently.
+The `QEMU_TEST=1` build option mirrors terminal output to COM1 for the runner; normal
+builds keep serial output disabled. Override the QEMU executable with
+`make qemu-test QEMU=/path/to/qemu-system-i386` or uv with
+`make qemu-test UV=/path/to/uv` if needed.
 
 # Additional Documentation
 - [Process Execution Guide](docs/PROCESS_EXECUTION.md)
