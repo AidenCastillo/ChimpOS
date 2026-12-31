@@ -2,7 +2,6 @@
 #define SYSCALLS_H
 
 #define SYSCALL_WRITE 1
-#define SYSCALL_WRITE_INT 3
 #define SYSCALL_EXIT 2
 
 #include <stdint.h>
@@ -20,18 +19,29 @@ static inline int syscall_write(const char* str) {
         "int $0x80"
         : "=a" (ret)
         : "a" (SYSCALL_WRITE), "b" (str)
+        : "memory"
     );
     return ret;
 }
 
-static inline int syscall_write_int(int value) {
-    int ret;
-    __asm__ __volatile__ (
-        "int $0x80"
-        : "=a" (ret)
-        : "a" (SYSCALL_WRITE_INT), "b" (value)
-    );
-    return ret;
+static inline int syscall_write_int(int32_t value) {
+    char buffer[12];
+    int i = 11;
+    buffer[i] = '\0';
+
+    // Handle INT32_MIN safely without signed overflow
+    uint32_t uval = (value < 0) ? (0u - (uint32_t)value) : (uint32_t)value;
+
+    do {
+        buffer[--i] = (char)('0' + (uval % 10u));
+        uval /= 10u;
+    } while (uval > 0);
+
+    if (value < 0) {
+        buffer[--i] = '-';
+    }
+
+    return syscall_write(&buffer[i]);
 }
 
 static inline void syscall_exit(int status) {
