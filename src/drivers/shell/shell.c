@@ -7,6 +7,8 @@
 #include "filesystem.h"
 #include "process.h"
 #include "graphics.h"
+#include "tetris.h"
+
 static command_list_t command_list = {NULL, 0};
 // static int command_count = 0;
 char* SHELL_HISTORY[SHELL_HISTORY_SIZE];
@@ -242,6 +244,7 @@ void shell_initialize(void) {
     shell_register_command("ls", cmd_ls, "List directory contents");
     shell_register_command("exec", cmd_exec, "Execute a binary file");
     shell_register_command("graphics", cmd_graphics, "Display graphics mode demo");
+    shell_register_command("tetris", tetris_main, "Play a game of Tetris");
     // shell_register_command("mkdir", cmd_mkdir, "Create a new directory");
     // shell_register_command("rmdir", cmd_rmdir, "Remove a directory");
     // shell_register_command("cd", cmd_cd, "Change the current directory");

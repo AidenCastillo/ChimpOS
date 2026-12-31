@@ -119,3 +119,21 @@ void read_line(char* buffer, int max_len) {
     }
     buffer[i] = 0;
 }
+
+
+bool keyboard_is_key_pressed(int key) {
+    if (keyboard_data_ready()) {
+        unsigned char scancode = inb(0x60);
+        return scancode == key;
+    }
+    return false;
+}
+
+char get_key(char scancode) {
+    return keyboard_map[scancode];
+}
+
+char get_scancode(void) {
+    while (!keyboard_data_ready());
+    return inb(0x60);
+}

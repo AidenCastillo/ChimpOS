@@ -3,6 +3,7 @@
 #include "graphics.h"
 #include "memory.h"
 #include "debug.h"
+#include "common.h"
 
 unsigned char bit13_letters[95][13] = {
     {0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00},// space :32
@@ -316,12 +317,6 @@ uint8_t* back_buffer = NULL; // Will be allocated during graphics initialization
 /* Keep track of buffer size */
 uint32_t buffer_size = 0;
 
-
-/* I/O port helper functions */
-static inline void outb(uint16_t port, uint8_t value)
-{
-    __asm__ volatile("outb %0, %1" : : "a"(value), "Nd"(port));
-}
 
 static inline uint8_t inb(uint16_t port)
 {

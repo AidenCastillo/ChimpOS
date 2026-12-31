@@ -13,6 +13,7 @@ log_suite_t KERNEL = { .level = LOG_INFO };
 
 /* Forward declaration of graphics demo */
 void graphics_demo(void);
+void tetris_main(void);
 
 void kernel_main(void) 
 {
@@ -37,6 +38,9 @@ void kernel_main(void)
 		if (DEBUG && ran_tests == 0) {
 			shell_process_command("test");
 			ran_tests = 1;
+
+			// run tetris demo
+			// tetris_main();
 		}
 		terminal_writestring("user@host:/$ ");
 		terminal_save_position();
