@@ -1,3 +1,5 @@
+#include "syscalls.h"
+
 // Simulate a compiled file that will help test processes and execution of files
 
 int main() {
@@ -15,5 +17,8 @@ int main() {
             sum += num;
         }
     }
+    syscall_write("Sum of primes: ");
+    syscall_write_int(sum);
+    syscall_write("\n");
     return sum; // Return the sum of primes as exit code
 }

@@ -2,6 +2,7 @@
 #define SYSCALLS_H
 
 #define SYSCALL_WRITE 1
+#define SYSCALL_WRITE_INT 3
 #define SYSCALL_EXIT 2
 
 #include <stdint.h>
@@ -19,6 +20,16 @@ static inline int syscall_write(const char* str) {
         "int $0x80"
         : "=a" (ret)
         : "a" (SYSCALL_WRITE), "b" (str)
+    );
+    return ret;
+}
+
+static inline int syscall_write_int(int value) {
+    int ret;
+    __asm__ __volatile__ (
+        "int $0x80"
+        : "=a" (ret)
+        : "a" (SYSCALL_WRITE_INT), "b" (value)
     );
     return ret;
 }
