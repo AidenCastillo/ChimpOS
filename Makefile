@@ -96,7 +96,7 @@ $(BUILD_DIR)/%.o: $(SRC_DIR)/%.s
 	$(AS) $(ASFLAGS) $< -o $@
 
 # Link everything
-$(KERNEL): $(BUILD_DIR)/boot.o $(C_OBJECTS) $(ASM_OBJECTS) $(BIN_OBJS) $(BIN_BINS)
+$(KERNEL): linker.ld $(BUILD_DIR)/boot.o $(C_OBJECTS) $(ASM_OBJECTS) $(BIN_OBJS) $(BIN_BINS)
 	$(LD) -T linker.ld -o $(KERNEL) $(LDFLAGS) $(BUILD_DIR)/boot.o $(C_OBJECTS) $(ASM_OBJECTS) $(BIN_OBJS) -lgcc
 
 # Create ISO with GRUB

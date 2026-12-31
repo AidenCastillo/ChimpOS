@@ -51,6 +51,91 @@ syscall_interrupt:
 	popa
 	add esp, 8
 	iret
+/*
+Exceptions 6, 13, and 14:
+   6  = Invalid Opcode (#UD), no CPU error code
+   13 = General Protection Fault (#GP), CPU pushes error code
+   14 = Page Fault (#PF), CPU pushes error code
+*/
+
+.extern exception_handler
+
+.global invalid_opcode_interrupt
+.type invalid_opcode_interrupt, @function
+invalid_opcode_interrupt:
+    push 0
+    push 6
+    jmp exception_common
+
+.global general_protection_interrupt
+.type general_protection_interrupt, @function
+general_protection_interrupt:
+    /* push 0 */
+    push 13
+    jmp exception_common
+
+.global page_fault_interrupt
+.type page_fault_interrupt, @function
+page_fault_interrupt:
+    /* push 0 */
+    push 14
+    jmp exception_common
+
+.global exception_common
+.type exception_common, @function
+exception_common:
+    /* save general purpose registers */
+    pusha
+    /* Save segment registers as 32-bit stack entries */
+    xor eax, eax
+    mov ax, ds
+    push eax
+
+    xor eax, eax
+    mov ax, es
+    push eax
+
+    xor eax, eax
+    mov ax, fs
+    push eax
+
+    xor eax, eax
+    mov ax, gs
+    push eax
+
+    /* Switch to kernel data segments */
+    mov ax, 0x10
+    mov ds, ax
+    mov es, ax
+    mov fs, ax
+    mov gs, ax
+
+    /* Pass pointer to saved exception frame */
+    push esp
+    call exception_handler
+    add esp, 4
+
+    /* Restore segment registers */
+    pop eax
+    mov gs, ax
+
+    pop eax
+    mov fs, ax
+
+    pop eax
+    mov es, ax
+
+    pop eax
+    mov ds, ax
+
+    /* Restore general-purpose registers */
+    popa
+
+    /* Remove exception vector and error code */
+    add esp, 8
+
+    /* Return from exception */
+    iret
 
 .global enter_user_mode
 .type enter_user_mode, @function

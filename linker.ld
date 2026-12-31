@@ -28,7 +28,7 @@ SECTIONS
 		*(.text)
 	}
 
-	.usertext ALIGN(4K) :
+	.usertext 0x206000 :
 	{
 		__user_text_start = .;
 		*(.usertext)
@@ -39,7 +39,7 @@ SECTIONS
 		__user_text_end = .;
 	}
 
-	.userdata ALIGN(4K) (NOLOAD) :
+	.userdata 0x207000 (NOLOAD) :
 	{
 		__user_data_start = .;
 		*(.userdata)
@@ -77,10 +77,10 @@ SECTIONS
 	__kernel_end = .;
 	ASSERT((__user_text_end - __user_text_start) <= 4096,
 		"ring-3 demo code and data must fit in one page")
-	ASSERT(__user_text_start == 0x205000,
-		"user program image is linked for address 0x205000")
-	ASSERT(__user_data_start == 0x206000,
-		"user program data is linked for address 0x206000")
+	ASSERT(__user_text_start == 0x206000,
+		"user program image is linked for address 0x206000")
+	ASSERT(__user_data_start == 0x207000,
+		"user program data is linked for address 0x207000")
 	ASSERT((__user_data_end - __user_data_start) == 4096,
 		"user data area must be one page")
 	ASSERT(__kernel_end <= 16M,

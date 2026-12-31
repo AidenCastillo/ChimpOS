@@ -8,7 +8,7 @@ PHDRS
 
 SECTIONS
 {
-	.usertext 0x205000 :
+	.usertext 0x206000 :
 	{
 		LONG(0x55494d47)
 		*(.text.startup)
@@ -17,7 +17,7 @@ SECTIONS
 		. = 0x1000;
 	} :code
 
-	.userdata 0x206000 :
+	.userdata 0x207000 :
 	{
 		*(.data*)
 		*(.bss*)

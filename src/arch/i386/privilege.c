@@ -101,6 +101,12 @@ extern void syscall_interrupt(void);
 extern int enter_user_mode(uint32_t entry, uint32_t stack);
 extern void user_mode_return(void);
 
+extern void invalid_opcode_interrupt(void);
+extern void general_protection_interrupt(void);
+extern void page_fault_interrupt(void);
+
+extern void exception_handler(uint32_t* frame);
+
 extern uint8_t __user_text_start[];
 extern uint8_t __user_text_end[];
 extern uint8_t __user_data_start[];
@@ -150,28 +156,46 @@ static void initialize_gdt(void)
 	load_task_register(TSS_SELECTOR);
 }
 
+
 static void initialize_idt(void)
 {
-	for (size_t i = 0; i < sizeof(idt) / sizeof(idt[0]); i++) {
-		idt[i].offset_low = 0;
-		idt[i].selector = 0;
-		idt[i].zero = 0;
-		idt[i].flags = 0;
-		idt[i].offset_high = 0;
-	}
+    for (size_t i = 0; i < sizeof(idt) / sizeof(idt[0]); i++) {
+        idt[i].offset_low = 0;
+        idt[i].selector = 0;
+        idt[i].zero = 0;
+        idt[i].flags = 0;
+        idt[i].offset_high = 0;
+    }
 
-	idt_set_gate(0x80u, (uintptr_t)syscall_interrupt,
-		KERNEL_CODE_SELECTOR, 0xeeu);
-	idt_pointer.limit = sizeof(idt) - 1;
-	idt_pointer.base = (uint32_t)(uintptr_t)idt;
-	load_idt(&idt_pointer);
+    /* CPU exceptions: kernel-only interrupt gates */
+    idt_set_gate(6u,
+        (uintptr_t)invalid_opcode_interrupt,
+        KERNEL_CODE_SELECTOR, 0x8eu);
+
+    idt_set_gate(13u,
+        (uintptr_t)general_protection_interrupt,
+        KERNEL_CODE_SELECTOR, 0x8eu);
+
+    idt_set_gate(14u,
+        (uintptr_t)page_fault_interrupt,
+        KERNEL_CODE_SELECTOR, 0x8eu);
+
+    /* System calls: callable from user mode */
+    idt_set_gate(0x80u,
+        (uintptr_t)syscall_interrupt,
+        KERNEL_CODE_SELECTOR, 0xeeu);
+
+    idt_pointer.limit = sizeof(idt) - 1;
+    idt_pointer.base = (uint32_t)(uintptr_t)idt;
+
+    load_idt(&idt_pointer);
 }
 
 static int initialize_paging(void)
 {
 	if ((uintptr_t)__kernel_end > 16u * 1024u * 1024u ||
-		(uintptr_t)__user_text_start != 0x205000u ||
-		(uintptr_t)__user_data_start != 0x206000u ||
+		(uintptr_t)__user_text_start != 0x206000u ||
+		(uintptr_t)__user_data_start != 0x207000u ||
 		((uintptr_t)__user_text_start & (PAGE_SIZE - 1u)) != 0 ||
 		(uintptr_t)__user_text_start >= (uintptr_t)__user_text_end ||
 		(uintptr_t)__user_text_end - (uintptr_t)__user_text_start > PAGE_SIZE ||
@@ -253,6 +277,40 @@ int privilege_initialize(void)
 		return -1;
 	}
 	return 0;
+}
+
+
+void exception_handler(uint32_t* frame)
+{
+    uint32_t vector = frame[12];
+    uint32_t error_code = frame[13];
+    uint32_t faulting_eip = frame[14];
+    uint32_t cs = frame[15];
+
+    if ((cs & 0x3u) == 0x3u) {
+        terminal_writestring("\nUserland exception detected!\n");
+
+        if (vector == 6u) {
+            terminal_writestring("Invalid opcode (#UD)\n");
+        } else if (vector == 13u) {
+            terminal_writestring("General protection fault (#GP)\n");
+        } else if (vector == 14u) {
+            terminal_writestring("Page fault (#PF)\n");
+        }
+
+        (void)error_code;
+        (void)faulting_eip;
+
+        /* Abandon the faulting user task and return to kernel. */
+        user_mode_return();
+        return;
+    }
+
+    terminal_writestring("\nFATAL: Kernel exception!\n");
+
+    for (;;) {
+        __asm__ volatile ("cli; hlt");
+    }
 }
 
 int exec_user_binary(const void* image, size_t size)
