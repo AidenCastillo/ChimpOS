@@ -2,6 +2,7 @@
 #include <stdint.h>
 
 #include "privilege.h"
+#include "elf.h"
 #include "memory.h"
 #include "process.h"
 #include "terminal.h"
@@ -338,6 +339,30 @@ int exec_user_binary(const void* image, size_t size)
 	return enter_user_mode((uint32_t)(uintptr_t)__user_text_start +
 		PROCESS_EXEC_ENTRY_OFFSET,
 		(uint32_t)(uintptr_t)__user_stack_end);
+}
+
+// Execute a user ELF binary image in ring 3
+int exec_user_elf(const void* image, size_t size)
+{
+	if (image == NULL || size > PROCESS_EXEC_ELF_MAX_SIZE) {
+		return -1;
+	}
+
+	uint32_t entry_point;
+    // Set the user text page to be writable temporarily to load the ELF image
+	set_user_page_writable((uintptr_t)__user_text_start, 1);
+    // Load the ELF image into the user text and data regions
+	int load_result = elf32_load_fixed_image(image, size,
+		__user_text_start, PAGE_SIZE,
+		__user_data_start, PAGE_SIZE, &entry_point);
+    // Set the user text page back to read-only after loading the ELF image
+	set_user_page_writable((uintptr_t)__user_text_start, 0);
+	if (load_result != 0) {
+		return -1;
+	}
+    // Clear the user stack page before entering user mode
+	memset(__user_stack_start, 0, PAGE_SIZE);
+	return enter_user_mode(entry_point, (uint32_t)(uintptr_t)__user_stack_end);
 }
 
 void userland_demo_run(void)

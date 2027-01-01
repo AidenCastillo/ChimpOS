@@ -34,7 +34,7 @@ typedef struct {
 } fs_operations_t;
 
 #ifndef RAMDISK_SIZE
-#define RAMDISK_SIZE (1024 * 1024)
+#define RAMDISK_SIZE (2 * 1024 * 1024)
 #define MAX_FILES 128
 #endif
 extern size_t disk_file_count;

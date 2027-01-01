@@ -86,5 +86,12 @@ process_t* process_get_current(void) {
 }
 
 int exec_binary(const void* binary_code, size_t size) {
+    if (binary_code != NULL && size >= 4u) {
+        const uint8_t* bytes = (const uint8_t*)binary_code;
+        if (bytes[0] == 0x7fu && bytes[1] == 'E' &&
+            bytes[2] == 'L' && bytes[3] == 'F') {
+            return exec_user_elf(binary_code, size);
+        }
+    }
     return exec_user_binary(binary_code, size);
 }

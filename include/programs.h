@@ -3,11 +3,11 @@
 
 #include <stdint.h>
 
-extern uint8_t helloWorld_bin_start[];
-extern uint8_t helloWorld_bin_end[];
+extern uint8_t helloWorld_elf_start[];
+extern uint8_t helloWorld_elf_end[];
 
-extern uint8_t terminalProg_bin_start[];
-extern uint8_t terminalProg_bin_end[];
+extern uint8_t terminalProg_elf_start[];
+extern uint8_t terminalProg_elf_end[];
 
 typedef struct {
     const char* name;
@@ -16,8 +16,8 @@ typedef struct {
 } program_t;
 
 static const program_t programs[] = {
-    { "helloworld", helloWorld_bin_start, helloWorld_bin_end },
-    { "terminalProg", terminalProg_bin_start, terminalProg_bin_end },
+    { "helloworld", helloWorld_elf_start, helloWorld_elf_end },
+    { "terminalProg", terminalProg_elf_start, terminalProg_elf_end },
     { NULL, NULL, NULL }
 };
 

@@ -206,8 +206,7 @@ static void cmd_exec(int argc, char** argv) {
     }
 
     size_t image_size = file->size;
-    if (image_size < PROCESS_EXEC_IMAGE_MIN_SIZE ||
-        image_size > PROCESS_EXEC_IMAGE_MAX_SIZE) {
+    if (image_size == 0 || image_size > PROCESS_EXEC_ELF_MAX_SIZE) {
         fs_close(file);
         terminal_writestring("Error: unsupported executable image size\n");
         return;

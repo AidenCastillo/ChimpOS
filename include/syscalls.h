@@ -1,8 +1,11 @@
 #ifndef SYSCALLS_H
 #define SYSCALLS_H
 
-#define SYSCALL_WRITE 1
-#define SYSCALL_EXIT 2
+#define SYSCALL_EXIT 0x1
+#define SYSCALL_FORK 0x2
+#define SYSCALL_READ 0x3
+#define SYSCALL_WRITE 0x4
+#define SYSCALL_OPEN 0x5
 
 #include <stdint.h>
 

@@ -72,20 +72,31 @@ all: iso
 BIN_SOURCES := $(wildcard src/bin/*.c)
 BIN_BINS := $(patsubst src/bin/%.c,$(BUILD_DIR)/%.bin,$(BIN_SOURCES))
 BIN_OBJS := $(patsubst src/bin/%.c,$(BUILD_DIR)/%.bin.o,$(BIN_SOURCES))
+USER_ELFS := $(patsubst src/bin/%.c,$(BUILD_DIR)/user/%.elf,$(BIN_SOURCES))
+ELF_OBJS := $(patsubst $(BUILD_DIR)/user/%.elf,$(BUILD_DIR)/user/%.elf.o,$(USER_ELFS))
 USER_ENTRY_OBJECT := $(BUILD_DIR)/user/user_entry.o
 
 $(USER_ENTRY_OBJECT): $(SRC_DIR)/bin/user_entry.s | $(BUILD_DIR)
 	@mkdir -p $(dir $@)
 	$(AS) $(ASFLAGS) $< -o $@
 
-# User images use fixed virtual addresses so code and static data can be loaded safely.
-$(BUILD_DIR)/%.bin: src/bin/%.c $(USER_ENTRY_OBJECT) user_program.ld | $(BUILD_DIR)
+# User programs use fixed virtual addresses so their ELF segments fit the existing user pages.
+$(BUILD_DIR)/user/%.elf: src/bin/%.c $(USER_ENTRY_OBJECT) user_program.ld | $(BUILD_DIR)
 	@mkdir -p $(BUILD_DIR)/user
 	$(CC) -c -ffreestanding -O2 -fno-pic -fno-pie -fno-stack-protector \
 		-fno-builtin -Iinclude $< -o $(BUILD_DIR)/user/$*.o
 	$(LD) -nostdlib -T user_program.ld -o $(BUILD_DIR)/user/$*.elf \
 		$(USER_ENTRY_OBJECT) $(BUILD_DIR)/user/$*.o
-	$(OBJCOPY) -O binary -j .usertext -j .userdata $(BUILD_DIR)/user/$*.elf $@
+$(BUILD_DIR)/%.bin: $(BUILD_DIR)/user/%.elf
+	$(OBJCOPY) -O binary -j .usertext -j .userdata $< $@
+
+$(BUILD_DIR)/user/%.elf.o: $(BUILD_DIR)/user/%.elf Makefile | $(BUILD_DIR)
+	$(OBJCOPY) -I binary -O elf32-i386 -B i386 \
+		--rename-section .data=.rodata,alloc,load,readonly,data,contents \
+		--redefine-sym _binary_$(subst -,_,$(subst /,_,$(BUILD_DIR)))_user_$*_elf_start=$*_elf_start \
+		--redefine-sym _binary_$(subst -,_,$(subst /,_,$(BUILD_DIR)))_user_$*_elf_end=$*_elf_end \
+		--redefine-sym _binary_$(subst -,_,$(subst /,_,$(BUILD_DIR)))_user_$*_elf_size=$*_elf_size \
+		$< $@
 
 # Generic rule to convert .bin to .bin.o with proper symbol renaming
 $(BUILD_DIR)/%.bin.o: $(BUILD_DIR)/%.bin Makefile | $(BUILD_DIR)
@@ -104,13 +115,15 @@ $(BUILD_DIR)/%.o: $(SRC_DIR)/%.c | $(BUILD_DIR)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) $< -o $@
 
+$(BUILD_DIR)/VFS/filesystem.o: include/programs.h
+
 # Compile assembly files
 $(BUILD_DIR)/%.o: $(SRC_DIR)/%.s
 	$(AS) $(ASFLAGS) $< -o $@
 
 # Link everything
-$(KERNEL): linker.ld $(BUILD_DIR)/boot.o $(C_OBJECTS) $(ASM_OBJECTS) $(BIN_OBJS) $(BIN_BINS)
-	$(LD) -T linker.ld -o $(KERNEL) $(LDFLAGS) $(BUILD_DIR)/boot.o $(C_OBJECTS) $(ASM_OBJECTS) $(BIN_OBJS) -lgcc
+$(KERNEL): linker.ld $(BUILD_DIR)/boot.o $(C_OBJECTS) $(ASM_OBJECTS) $(ELF_OBJS)
+	$(LD) -T linker.ld -o $(KERNEL) $(LDFLAGS) $(BUILD_DIR)/boot.o $(C_OBJECTS) $(ASM_OBJECTS) $(ELF_OBJS) -lgcc
 
 # Create ISO with GRUB
 iso: $(KERNEL)

@@ -9,13 +9,13 @@ import pytest
 
 PROMPT = "user@host:/$ "
 
-
+# pytest hook to add command line options for QEMU and ISO path
 def pytest_addoption(parser):
     parser.addoption("--qemu", default="qemu-system-i386")
     parser.addoption("--iso", default="os-qemu-test.iso")
 
-
 class QmpClient:
+    # QEMU QMP client to send commands and receive responses
     def __init__(self, host, port, process):
         deadline = time.monotonic() + 15
         while True:
@@ -37,6 +37,7 @@ class QmpClient:
         self.command_id = 0
         self.execute("qmp_capabilities")
 
+    # Send a command to QEMU and wait for the response
     def execute(self, command, arguments=None):
         self.command_id += 1
         request = {"execute": command, "id": self.command_id}
@@ -52,6 +53,7 @@ class QmpClient:
                 raise RuntimeError("QMP command failed: " + str(response["error"]))
             return response.get("return")
 
+    # Send a key press to QEMU
     def send_key(self, qcode):
         key = {"type": "qcode", "data": qcode}
         self.execute(
@@ -94,6 +96,7 @@ class SerialOutput:
         with self.lock:
             return self.buffer[start:].decode("ascii", errors="replace").replace("\r", "")
 
+    # Wait for the expected text to appear in the serial output, with a timeout
     def wait_for_text(self, expected, timeout, start=0):
         deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:
@@ -120,6 +123,7 @@ class QemuSession:
         self.qmp = None
         self.output = None
 
+    # Start the QEMU process and wait for the prompt to appear in the serial output
     def start(self):
         with socket.socket() as listener:
             listener.bind(("127.0.0.1", 0))
@@ -173,7 +177,7 @@ class QemuSession:
                 self.process.kill()
                 self.process.wait()
 
-
+# Pytest fixture to provide a QEMU session for tests
 @pytest.fixture
 def qemu(request):
     session = QemuSession(request.config.getoption("--qemu"), request.config.getoption("--iso"))

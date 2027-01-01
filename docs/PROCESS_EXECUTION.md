@@ -11,32 +11,34 @@ exec helloworld
 ```
 
 `terminalProg` demonstrates `syscall_write()` and `helloworld` demonstrates
-returning an exit code. The `exec` command loads a fixed-layout image from the
-filesystem, copies it into the user code/data pages, and enters ring 3. Returning
-from `main()` calls the user exit syscall and returns the status to the shell.
+returning an exit code. The `exec` command accepts ELF32 i386 static executables
+and the older fixed-layout image format. ELF loadable segments are copied into
+the existing user code/data pages before entering ring 3. Returning from `main()`
+calls the user exit syscall and returns the status to the shell.
 
 ## Adding a program
 
 Add a C source file under `src/bin/`, then add its start/end symbols and a name
 to the `programs` table in `include/programs.h`. The Makefile builds each
-program with `user_program.ld` and the shared `src/bin/user_entry.s` startup
-stub. Rebuild the ISO and boot it; the program will be copied into the RAM disk
-and can be run with `exec <name>`.
+program as an ELF32 executable with `user_program.ld` and the shared
+`src/bin/user_entry.s` startup stub. Rebuild the ISO and boot it; the ELF file
+will be copied into the RAM disk and can be run with `exec <name>`.
 
-`compile_program.sh <source.c>` also produces an image in this format. To run
-that program from the booted OS, it must still be included in the embedded
+`compile_program.sh <source.c>` still produces the older raw image format. To
+run that program from the booted OS, it must still be included in the embedded
 program table and rebuilt into the ISO.
 
 User programs can include `syscalls.h` and call `syscall_write("text\n")`.
-Returning from `main()` exits through syscall 2; code should not call kernel
+Returning from `main()` exits through the exit syscall; code should not call kernel
 functions directly.
 
 ## Image layout and limits
 
-The current executable format is a raw, fixed-address, two-page image with a
-small magic value. Code and read-only data share one page; writable data and
-BSS use the second page. The image is linked for the user code address used by
-the current i386 identity map, and images larger than those pages are rejected.
-This is not ELF and does not support arguments, independent address spaces, or
-a scheduler. User-mode exception recovery is not implemented, so an unexpected
-fault can reset the machine.
+ELF loading is intentionally limited to ELF32, little-endian, i386 `ET_EXEC`
+files with at most 16 program headers. Static `PT_LOAD` segments must fit the
+existing fixed user code and data pages; writable-executable, overlapping,
+dynamic, interpreter, and TLS segments are rejected. This is a loader
+foundation, not general-purpose ELF support: it does not allocate/map pages,
+relocate executables, load shared libraries, or support arguments or
+independent address spaces. User-mode exception recovery is not implemented,
+so an unexpected fault can reset the machine.
