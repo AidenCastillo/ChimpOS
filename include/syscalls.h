@@ -6,6 +6,7 @@
 #define SYSCALL_READ 0x3
 #define SYSCALL_WRITE 0x4
 #define SYSCALL_OPEN 0x5
+#define SYSCALL_NANOSLEEP 0xa2
 
 #include <stdint.h>
 
@@ -52,6 +53,15 @@ static inline void syscall_exit(int status) {
         "int $0x80"
         :
         : "a" (SYSCALL_EXIT), "b" (status)
+        : "memory"
+    );
+}
+
+static inline void syscall_nanosleep(uint32_t seconds, uint32_t nanoseconds) {
+    __asm__ __volatile__ (
+        "int $0x80"
+        :
+        : "a" (SYSCALL_NANOSLEEP), "b" (seconds), "c" (nanoseconds)
         : "memory"
     );
 }

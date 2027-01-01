@@ -20,5 +20,11 @@ int main() {
     syscall_write("Sum of primes: ");
     syscall_write_int(sum);
     syscall_write("\n");
+
+    syscall_write("Testing timer...\n");
+
+    // Test Timer
+    syscall_nanosleep(1, 0); // Sleep for 1 second
+
     return sum; // Return the sum of primes as exit code
 }

@@ -23,6 +23,16 @@ load_idt:
 	lidt [eax]
 	ret
 
+.extern timer_irq_handler
+
+.global timer_irq_interrupt
+.type timer_irq_interrupt, @function
+timer_irq_interrupt:
+	pusha
+	call timer_irq_handler
+	popa
+	iret
+
 .global load_task_register
 .type load_task_register, @function
 load_task_register:

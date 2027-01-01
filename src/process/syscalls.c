@@ -1,5 +1,6 @@
 #include "syscalls.h"
 #include "terminal.h"
+#include "time.h"
 
 extern uint8_t __user_text_start[];
 extern uint8_t __user_data_start[];
@@ -40,10 +41,18 @@ void syscall_handler(registers_t* regs) {
             regs->eax = (uint32_t)-1;
             break;
         }
+        case SYSCALL_NANOSLEEP:
+            uint32_t seconds = regs->ebx;
+            uint32_t nanoseconds = regs->ecx;
+            uint32_t total_ms = seconds * 1000u + nanoseconds / 1000000u;
+            sleep(total_ms);
+            regs->eax = 0;
+            break;
         case SYSCALL_EXIT:
             regs->eax = regs->ebx;
             regs->eip = (uint32_t)(uintptr_t)user_mode_return;
             regs->cs = 0x08u;
+            regs->ss = 0x10u;
             break;
         default:
             regs->eax = (uint32_t)-1;

@@ -105,6 +105,7 @@ extern void user_mode_return(void);
 extern void invalid_opcode_interrupt(void);
 extern void general_protection_interrupt(void);
 extern void page_fault_interrupt(void);
+extern void timer_irq_interrupt(void);
 
 extern void exception_handler(uint32_t* frame);
 
@@ -179,6 +180,11 @@ static void initialize_idt(void)
 
     idt_set_gate(14u,
         (uintptr_t)page_fault_interrupt,
+        KERNEL_CODE_SELECTOR, 0x8eu);
+
+    /* Programmable interrupt controller: IRQ 0 (timer). */
+    idt_set_gate(32u,
+        (uintptr_t)timer_irq_interrupt,
         KERNEL_CODE_SELECTOR, 0x8eu);
 
     /* System calls: callable from user mode */

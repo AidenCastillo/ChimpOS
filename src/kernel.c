@@ -9,6 +9,7 @@
 #include "debug.h"
 #include "graphics.h"
 #include "privilege.h"
+#include "time.h"
 
 log_suite_t KERNEL = { .level = LOG_INFO };
 
@@ -32,6 +33,7 @@ void kernel_main(void)
 			__asm__ volatile ("cli; hlt");
 		}
 	}
+	timer_init();
 
 	if (fs_init()) {
 		LOG_ERROR("Filesystem initialization failed");
