@@ -28,7 +28,8 @@ SECTIONS
 		*(.text)
 	}
 
-	.usertext 0x206000 :
+	/* Reserve 128 KiB from the kernel base before fixed-address user pages. */
+	.usertext 0x220000 :
 	{
 		__user_text_start = .;
 		*(.usertext)
@@ -39,7 +40,7 @@ SECTIONS
 		__user_text_end = .;
 	}
 
-	.userdata 0x207000 (NOLOAD) :
+	.userdata 0x221000 (NOLOAD) :
 	{
 		__user_data_start = .;
 		*(.userdata)
@@ -77,10 +78,10 @@ SECTIONS
 	__kernel_end = .;
 	ASSERT((__user_text_end - __user_text_start) <= 4096,
 		"ring-3 demo code and data must fit in one page")
-	ASSERT(__user_text_start == 0x206000,
-		"user program image is linked for address 0x206000")
-	ASSERT(__user_data_start == 0x207000,
-		"user program data is linked for address 0x207000")
+	ASSERT(__user_text_start == 0x220000,
+		"user program image is linked for address 0x220000")
+	ASSERT(__user_data_start == 0x221000,
+		"user program data is linked for address 0x221000")
 	ASSERT((__user_data_end - __user_data_start) == 4096,
 		"user data area must be one page")
 	ASSERT(__kernel_end <= 16M,

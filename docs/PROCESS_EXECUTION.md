@@ -32,6 +32,20 @@ User programs can include `syscalls.h` and call `syscall_write("text\n")`.
 Returning from `main()` exits through the exit syscall; code should not call kernel
 functions directly.
 
+## Kernel process scheduling
+
+`process_init()` registers the kernel bootstrap task. Kernel tasks can be created
+with `process_create_on_node(parent, priority, entry_point)`, which allocates an
+8 KiB kernel stack and starts the task in the ready state. The PIT timer
+preempts kernel-mode tasks and schedules them round-robin; a task that returns
+becomes terminated. `process_schedule()` yields, while
+`process_block_current()` blocks the caller until `process_wake()` makes it
+runnable again. `process_destroy()` releases a task's stack after it is no
+longer running.
+
+These are kernel tasks, not isolated user processes. User programs still share
+the current fixed user code/data pages and are not independently preempted.
+
 ## Image layout and limits
 
 ELF loading is intentionally limited to ELF32, little-endian, i386 `ET_EXEC`

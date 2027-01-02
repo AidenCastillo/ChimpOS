@@ -10,6 +10,7 @@
 #include "graphics.h"
 #include "privilege.h"
 #include "time.h"
+#include "process.h"
 
 log_suite_t KERNEL = { .level = LOG_INFO };
 
@@ -29,6 +30,12 @@ void kernel_main(void)
 
 	if (privilege_initialize() != 0) {
 		terminal_writestring("Privilege subsystem initialization failed\n");
+		for (;;) {
+			__asm__ volatile ("cli; hlt");
+		}
+	}
+	if (process_init() == NULL) {
+		terminal_writestring("Process subsystem initialization failed\n");
 		for (;;) {
 			__asm__ volatile ("cli; hlt");
 		}

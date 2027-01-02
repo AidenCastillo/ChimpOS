@@ -16,3 +16,16 @@ class TestShellCommands:
         assert "Sum of primes: 454396537\n" in output
         assert "Process exited with code: 454396537\n" in output
         assert output.endswith(qemu.prompt)
+
+    def test_preemptive_process_context_switch(self, qemu):
+        output = qemu.command("exec helloworld", timeout=30)
+        assert "Process exited with code: 454396537\n" in output
+
+        output = qemu.command("test", timeout=10)
+
+        process_result = next(
+            line for line in output.splitlines()
+            if "preemptive_context_switch:" in line
+        )
+        assert "PASS" in process_result, output
+        assert output.endswith(qemu.prompt)

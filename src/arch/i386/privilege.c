@@ -106,6 +106,7 @@ extern void invalid_opcode_interrupt(void);
 extern void general_protection_interrupt(void);
 extern void page_fault_interrupt(void);
 extern void timer_irq_interrupt(void);
+extern void process_yield_interrupt(void);
 
 extern void exception_handler(uint32_t* frame);
 
@@ -187,6 +188,10 @@ static void initialize_idt(void)
         (uintptr_t)timer_irq_interrupt,
         KERNEL_CODE_SELECTOR, 0x8eu);
 
+    idt_set_gate(0x81u,
+        (uintptr_t)process_yield_interrupt,
+        KERNEL_CODE_SELECTOR, 0x8eu);
+
     /* System calls: callable from user mode */
     idt_set_gate(0x80u,
         (uintptr_t)syscall_interrupt,
@@ -201,8 +206,8 @@ static void initialize_idt(void)
 static int initialize_paging(void)
 {
 	if ((uintptr_t)__kernel_end > 16u * 1024u * 1024u ||
-		(uintptr_t)__user_text_start != 0x206000u ||
-		(uintptr_t)__user_data_start != 0x207000u ||
+		(uintptr_t)__user_text_start != 0x220000u ||
+		(uintptr_t)__user_data_start != 0x221000u ||
 		((uintptr_t)__user_text_start & (PAGE_SIZE - 1u)) != 0 ||
 		(uintptr_t)__user_text_start >= (uintptr_t)__user_text_end ||
 		(uintptr_t)__user_text_end - (uintptr_t)__user_text_start > PAGE_SIZE ||
