@@ -93,6 +93,20 @@ static uint8_t user_data[PAGE_SIZE]
 static uint8_t user_stack[PAGE_SIZE]
 	__attribute__((section(".userstack"), aligned(PAGE_SIZE), used));
 
+#define USER_ADDRESS_SPACE_COUNT 8u
+
+typedef struct {
+	uint32_t page_directory[1024] __attribute__((aligned(PAGE_SIZE)));
+	uint32_t page_table[1024] __attribute__((aligned(PAGE_SIZE)));
+	uint8_t text_page[PAGE_SIZE] __attribute__((aligned(PAGE_SIZE)));
+	uint8_t data_page[PAGE_SIZE] __attribute__((aligned(PAGE_SIZE)));
+	uint8_t stack_page[PAGE_SIZE] __attribute__((aligned(PAGE_SIZE)));
+	int allocated;
+} user_address_space_t;
+
+static user_address_space_t user_address_spaces[USER_ADDRESS_SPACE_COUNT];
+static user_address_space_t* active_user_address_space;
+
 volatile uint32_t privilege_resume_esp;
 
 extern void load_gdt(const table_pointer_t* pointer);
@@ -267,11 +281,71 @@ static int initialize_paging(void)
 	return 0;
 }
 
+static user_address_space_t* allocate_user_address_space(void)
+{
+	for (uint32_t i = 0; i < USER_ADDRESS_SPACE_COUNT; i++) {
+		if (!user_address_spaces[i].allocated) {
+			user_address_spaces[i].allocated = 1;
+			return &user_address_spaces[i];
+		}
+	}
+	return NULL;
+}
+
+static int activate_user_address_space(user_address_space_t* address_space)
+{
+	if (address_space == NULL) {
+		return -1;
+	}
+
+	memcpy(address_space->page_directory, page_directory,
+		sizeof(address_space->page_directory));
+	memcpy(address_space->page_table, page_tables[0],
+		sizeof(address_space->page_table));
+	address_space->page_directory[0] =
+		(uint32_t)(uintptr_t)address_space->page_table |
+		PAGE_PRESENT | PAGE_WRITABLE | PAGE_USER;
+
+	uint32_t text_address = (uint32_t)(uintptr_t)__user_text_start;
+	uint32_t data_address = (uint32_t)(uintptr_t)__user_data_start;
+	uint32_t stack_address = (uint32_t)(uintptr_t)__user_stack_start;
+
+	address_space->page_table[(text_address >> 12) & 0x3ffu] =
+		(uint32_t)(uintptr_t)address_space->text_page |
+		PAGE_PRESENT | PAGE_USER;
+	address_space->page_table[(data_address >> 12) & 0x3ffu] =
+		(uint32_t)(uintptr_t)address_space->data_page |
+		PAGE_PRESENT | PAGE_USER | PAGE_WRITABLE;
+	address_space->page_table[(stack_address >> 12) & 0x3ffu] =
+		(uint32_t)(uintptr_t)address_space->stack_page |
+		PAGE_PRESENT | PAGE_USER | PAGE_WRITABLE;
+
+	__asm__ volatile ("mov %0, %%cr3"
+		: : "r"(address_space->page_directory) : "memory");
+	active_user_address_space = address_space;
+	return 0;
+}
+
+void privilege_user_exit(void)
+{
+	if (active_user_address_space != NULL) {
+		active_user_address_space->allocated = 0;
+		active_user_address_space = NULL;
+	}
+	__asm__ volatile ("mov %0, %%cr3"
+		: : "r"(page_directory) : "memory");
+}
+
 static void set_user_page_writable(uintptr_t address, int writable)
 {
 	uint32_t directory_index = (uint32_t)(address >> 22);
 	uint32_t table_index = (uint32_t)((address >> 12) & 0x3ffu);
-	uint32_t* entry = &page_tables[directory_index][table_index];
+	uint32_t* entry;
+	if (active_user_address_space != NULL && directory_index == 0u) {
+		entry = &active_user_address_space->page_table[table_index];
+	} else {
+		entry = &page_tables[directory_index][table_index];
+	}
 
 	if (writable) {
 		*entry |= PAGE_WRITABLE;
@@ -314,6 +388,7 @@ void exception_handler(uint32_t* frame)
         (void)faulting_eip;
 
         /* Abandon the faulting user task and return to kernel. */
+        privilege_user_exit();
         user_mode_return();
         return;
     }
@@ -341,6 +416,12 @@ int exec_user_binary(const void* image, size_t size)
 		return -1;
 	}
 
+	user_address_space_t* address_space = allocate_user_address_space();
+	if (address_space == NULL ||
+		activate_user_address_space(address_space) != 0) {
+		return -1;
+	}
+
 	set_user_page_writable((uintptr_t)__user_text_start, 1);
 	memset(__user_text_start, 0, 2u * PAGE_SIZE);
 	memcpy(__user_text_start, image, (uint32_t)size);
@@ -359,6 +440,12 @@ int exec_user_elf(const void* image, size_t size)
 		return -1;
 	}
 
+	user_address_space_t* address_space = allocate_user_address_space();
+	if (address_space == NULL ||
+		activate_user_address_space(address_space) != 0) {
+		return -1;
+	}
+
 	uint32_t entry_point;
     // Set the user text page to be writable temporarily to load the ELF image
 	set_user_page_writable((uintptr_t)__user_text_start, 1);
@@ -369,6 +456,7 @@ int exec_user_elf(const void* image, size_t size)
     // Set the user text page back to read-only after loading the ELF image
 	set_user_page_writable((uintptr_t)__user_text_start, 0);
 	if (load_result != 0) {
+		privilege_user_exit();
 		return -1;
 	}
     // Clear the user stack page before entering user mode

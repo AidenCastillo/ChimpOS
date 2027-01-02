@@ -1,6 +1,7 @@
 #include "syscalls.h"
 #include "terminal.h"
 #include "time.h"
+#include "privilege.h"
 
 extern uint8_t __user_text_start[];
 extern uint8_t __user_data_start[];
@@ -49,6 +50,7 @@ void syscall_handler(registers_t* regs) {
             regs->eax = 0;
             break;
         case SYSCALL_EXIT:
+            privilege_user_exit();
             regs->eax = regs->ebx;
             regs->eip = (uint32_t)(uintptr_t)user_mode_return;
             regs->cs = 0x08u;
